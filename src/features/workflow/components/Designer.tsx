@@ -15,8 +15,25 @@ import {
   EdgeChange,
   Handle,
   Position,
+  NodeProps,
 } from '@xyflow/react';
-import { simulateWorkflow, getAutomations } from '../../../api/workflow';
+import { simulateWorkflow, getAutomations, Automation } from '../../../api/workflow';
+
+export interface CustomNodeData extends Record<string, unknown> {
+  rawLabel?: string;
+  originalType?: string;
+  isActive?: boolean;
+  isInvalid?: boolean;
+  assignee?: string;
+  dueDate?: string;
+  approverRole?: string;
+  threshold?: string;
+  actionId?: string;
+  actionParams?: Record<string, string>;
+  message?: string;
+}
+
+export type CustomNode = Node<CustomNodeData>;
 
 const SIDEBAR_ITEMS = [
   { type: 'start', label: 'Start', icon: '▶' },
@@ -35,7 +52,7 @@ const NODE_STYLES: Record<string, { border: string, bg: string, iconBg: string, 
 };
 
 // 1. MEMOIZE NODE COMPONENTS + REMOVE HEAVY CSS + USE WILL-CHANGE
-const GenericCustomNode = React.memo(({ data, selected }: any) => {
+const GenericCustomNode = React.memo(({ data, selected }: NodeProps<CustomNode>) => {
   const typeStr = data.originalType?.toLowerCase() || 'default';
   const styleDef = NODE_STYLES[typeStr] || { border: 'border-slate-600', bg: 'bg-slate-900', iconBg: 'bg-slate-800', iconText: 'text-white', text: 'text-white' };
   
@@ -64,7 +81,7 @@ type ExportModalProps = {
   isOpen: boolean;
   onClose: () => void;
   workflow: {
-    nodes: Node[];
+    nodes: CustomNode[];
     edges: Edge[];
   };
 };
@@ -117,9 +134,9 @@ function ExportModal({ isOpen, onClose, workflow }: ExportModalProps) {
 }
 
 function DesignerContent() {
-  const [nodes, setNodes] = useState<Node[]>([]);
+  const [nodes, setNodes] = useState<CustomNode[]>([]);
   const [edges, setEdges] = useState<Edge[]>([]);
-  const [selectedNode, setSelectedNode] = useState<Node | null>(null);
+  const [selectedNode, setSelectedNode] = useState<CustomNode | null>(null);
   const [isExportModalOpen, setExportModalOpen] = useState(false);
   const [isSimulating, setIsSimulating] = useState(false);
   const [currentNodeId, setCurrentNodeId] = useState<string | null>(null);
@@ -127,7 +144,7 @@ function DesignerContent() {
   const [validationError, setValidationError] = useState<string | null>(null);
   
   // Dynamic API state mappings
-  const [automations, setAutomations] = useState<any[]>([]);
+  const [automations, setAutomations] = useState<Automation[]>([]);
 
   // Resize HUD state
   const [panelHeight, setPanelHeight] = useState(240);
@@ -187,7 +204,7 @@ function DesignerContent() {
         y: event.clientY,
       });
 
-      const newNode: Node = {
+      const newNode: CustomNode = {
         id: `node_${Date.now()}`,
         type: type.toLowerCase(),
         position,
@@ -205,7 +222,7 @@ function DesignerContent() {
     [screenToFlowPosition, setNodes]
   );
 
-  const onNodeClick = useCallback((event: React.MouseEvent, node: Node) => {
+  const onNodeClick = useCallback((_event: React.MouseEvent, node: CustomNode) => {
     setSelectedNode(node);
   }, []);
 
@@ -253,7 +270,7 @@ function DesignerContent() {
 
   const validateWorkflow = (): string | null => {
     // Reset validity context securely
-    let currentNodes = nodes.map(n => ({ ...n, data: { ...n.data, isInvalid: false } }));
+    let currentNodes: CustomNode[] = nodes.map(n => ({ ...n, data: { ...n.data, isInvalid: false } }));
 
     const startNodes = currentNodes.filter(n => n.data.originalType === 'start');
     if (startNodes.length === 0) {
@@ -330,7 +347,7 @@ function DesignerContent() {
 
     try {
       // Dispatch payload to backend mock API
-      const result: any = await simulateWorkflow({ nodes, edges });
+      const result = await simulateWorkflow({ nodes, edges });
       const workflowSteps = result.steps;
 
       // Iteratively traverse the results array to preserve visual HUD parsing
@@ -368,17 +385,27 @@ function DesignerContent() {
     }
   }));
 
-  const updateNodeData = (key: string, value: any) => {
+  const updateNodeData = (updatedFields: Partial<CustomNodeData>) => {
     if (!selectedNode) return;
     setNodes((nds) =>
       nds.map((node) => {
         if (node.id === selectedNode.id) {
-          return { ...node, data: { ...node.data, [key]: value }, isInvalid: false };
+          return {
+            ...node,
+            data: { ...node.data, ...updatedFields, isInvalid: false }
+          };
         }
         return node;
       })
     );
-    setSelectedNode((prev) => prev ? { ...prev, data: { ...prev.data, [key]: value }, isInvalid: false } : null);
+    setSelectedNode((prev) =>
+      prev
+        ? {
+            ...prev,
+            data: { ...prev.data, ...updatedFields, isInvalid: false }
+          }
+        : null
+    );
   };
 
   // Reusable styling class variables
@@ -567,7 +594,7 @@ function DesignerContent() {
               <input
                 type="text"
                 value={selectedNode.data?.rawLabel as string || ''}
-                onChange={(e) => updateNodeData('rawLabel', e.target.value)}
+                onChange={(e) => updateNodeData({ rawLabel: e.target.value })}
                 className={inputClass}
                 placeholder="Enter node title..."
               />
@@ -577,11 +604,11 @@ function DesignerContent() {
               <>
                 <div className="flex flex-col gap-3">
                   <label className="text-[11px] font-bold text-slate-400 tracking-widest">ASSIGNEE</label>
-                  <input type="text" value={selectedNode.data?.assignee as string || ''} onChange={(e) => updateNodeData('assignee', e.target.value)} className={inputClass} placeholder="Enter assignee..." />
+                  <input type="text" value={selectedNode.data?.assignee as string || ''} onChange={(e) => updateNodeData({ assignee: e.target.value })} className={inputClass} placeholder="Enter assignee..." />
                 </div>
                 <div className="flex flex-col gap-3">
                   <label className="text-[11px] font-bold text-slate-400 tracking-widest">DUE DATE</label>
-                  <input type="date" value={selectedNode.data?.dueDate as string || ''} onChange={(e) => updateNodeData('dueDate', e.target.value)} className={inputClass} />
+                  <input type="date" value={selectedNode.data?.dueDate as string || ''} onChange={(e) => updateNodeData({ dueDate: e.target.value })} className={inputClass} />
                 </div>
               </>
             )}
@@ -590,11 +617,11 @@ function DesignerContent() {
               <>
                 <div className="flex flex-col gap-3">
                   <label className="text-[11px] font-bold text-slate-400 tracking-widest">APPROVER ROLE</label>
-                  <input type="text" value={selectedNode.data?.approverRole as string || ''} onChange={(e) => updateNodeData('approverRole', e.target.value)} className={inputClass} placeholder="Enter approver role..." />
+                  <input type="text" value={selectedNode.data?.approverRole as string || ''} onChange={(e) => updateNodeData({ approverRole: e.target.value })} className={inputClass} placeholder="Enter approver role..." />
                 </div>
                 <div className="flex flex-col gap-3">
                   <label className="text-[11px] font-bold text-slate-400 tracking-widest">THRESHOLD</label>
-                  <input type="number" value={selectedNode.data?.threshold as string || ''} onChange={(e) => updateNodeData('threshold', e.target.value)} className={inputClass} placeholder="Approval threshold..." />
+                  <input type="number" value={selectedNode.data?.threshold as string || ''} onChange={(e) => updateNodeData({ threshold: e.target.value })} className={inputClass} placeholder="Approval threshold..." />
                 </div>
               </>
             )}
@@ -605,7 +632,7 @@ function DesignerContent() {
                   <label className="text-[11px] font-bold text-slate-400 tracking-widest">ACTION</label>
                   <select 
                      value={selectedNode.data?.actionId as string || ''} 
-                     onChange={(e) => updateNodeData('actionId', e.target.value)}
+                     onChange={(e) => updateNodeData({ actionId: e.target.value })}
                      className={inputClass}
                   >
                     <option value="">Select Action...</option>
@@ -620,8 +647,8 @@ function DesignerContent() {
                       type="text" 
                       value={selectedNode.data?.actionParams?.[param] || ''} 
                       onChange={(e) => {
-                         const newParams = { ...((selectedNode.data?.actionParams as any) || {}), [param]: e.target.value };
-                         updateNodeData('actionParams', newParams);
+                         const newParams = { ...(selectedNode.data?.actionParams || {}), [param]: e.target.value };
+                         updateNodeData({ actionParams: newParams });
                       }} 
                       className={inputClass} 
                       placeholder={`Enter ${param}...`}
@@ -637,7 +664,7 @@ function DesignerContent() {
                   <label className="text-[11px] font-bold text-slate-400 tracking-widest">MESSAGE</label>
                   <textarea 
                      value={selectedNode.data?.message as string || ''} 
-                     onChange={(e) => updateNodeData('message', e.target.value)} 
+                     onChange={(e) => updateNodeData({ message: e.target.value })} 
                      className={inputClass}
                      placeholder="Completion summary..."
                   />
